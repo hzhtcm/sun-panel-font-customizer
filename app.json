@@ -1,0 +1,40 @@
+{
+  "appJsonVersion": "1.1",
+  "author": "hzhtcm",
+  "version": "1.0.0",
+  "entry": "main.js",
+  "icon": "icon.png",
+  "debug": false,
+  "appInfo": {
+    "appName": "$t:APP_NAME",
+    "description": "$t:APP_DESCRIPTION",
+    "networkDescription": "$t:NETWORK_DESCRIPTION"
+  },
+  "locales": {
+    "zh-CN": "zh-CN.json",
+    "en-US": "en-US.json"
+  },
+  "defaultLocale": "zh-CN",
+  "permissions": [],
+  "networkDomains": [],
+  "dataNodes": {},
+  "microAppId": "hzhtcm-font-customizer",
+  "apiVersion": "1.0.19",
+  "components": {
+    "pages": {
+      "font-customizer-main": {
+        "type": "main",
+        "background": "#f5f7fb",
+        "backgroundDark": "#0f172a",
+        "headerTextColor": "#1f2937",
+        "headerTextColorDark": "#e5e7eb",
+        "width": 780,
+        "height": 680,
+        "showFullscreenBtn": true,
+        "resize": true,
+        "move": true
+      }
+    },
+    "widgets": {}
+  }
+}
