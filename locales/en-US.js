@@ -1,14 +1,23 @@
 export default {
   APP_NAME: 'Sun-Panel Font Customizer',
-  APP_DESCRIPTION: 'Customize global font family, size and weight for Sun-Panel',
-  NETWORK_DESCRIPTION: 'No network requests by default; only loads the font file you provide in web-font mode',
+  APP_DESCRIPTION: 'Upload your own font file to customize the global font family, size and weight of Sun-Panel',
+  NETWORK_DESCRIPTION: 'No network requests by default; uploaded font files stay in your browser and are loaded locally. Network is used only in web-font mode.',
 
   FONT_PAGE_TITLE: 'Font Settings',
-  FONT_PAGE_SUBTITLE: 'Choose a system font or load a web font. Saved settings are applied to the entire Sun-Panel UI.',
+  FONT_PAGE_SUBTITLE: 'Upload your own font file and save it to apply across the whole Sun-Panel UI. System fonts and web fonts are still available.',
   FONT_LOADING: 'Loading font settings…',
 
+  FONT_MODE_LOCAL: 'Upload font',
   FONT_MODE_SYSTEM: 'System font',
   FONT_MODE_WEB: 'Web font',
+
+  FONT_LOCAL_UPLOAD: 'Upload font file',
+  FONT_LOCAL_REPLACE: 'Replace font file',
+  FONT_LOCAL_REMOVE: 'Remove',
+  FONT_LOCAL_CURRENT: 'in use',
+  FONT_LOCAL_LOADING: 'Reading font…',
+  FONT_LOCAL_EMPTY_HINT: 'Click to choose or drop a font file. Supports woff2 / woff / ttf / otf up to 20 MB. woff2 is recommended for smaller size.',
+
   FONT_PRESET_LABEL: 'Font family',
   FONT_PRESET_DEFAULT: 'Default',
   FONT_PRESET_YAHEI: 'Microsoft YaHei',
@@ -53,7 +62,14 @@ export default {
   FONT_SAVED: 'Font applied and saved.',
   FONT_SAVE_FAILED: 'Font applied, but the settings could not be saved.',
   FONT_RESET_DONE: 'Sun-Panel default font restored.',
+  FONT_UPLOAD_OK: 'Font uploaded and applied.',
+  FONT_UPLOAD_FAILED: 'Could not read the font file. Check the file and try again.',
+  FONT_LOCAL_REMOVED: 'Uploaded font removed.',
   FONT_ERROR_NAME: 'Please enter a name for the web font.',
   FONT_ERROR_URL: 'Please enter a valid HTTP / HTTPS font file URL.',
   FONT_ERROR_FAMILY: 'Please select or enter a valid font.',
+  FONT_ERROR_TYPE: 'Unsupported file type. Choose a woff2 / woff / ttf / otf font file.',
+  FONT_ERROR_EMPTY: 'The font file is empty. Please choose another file.',
+  FONT_ERROR_SIZE: 'Font file exceeds 20 MB. Compress it or convert to woff2 first.',
+  FONT_ERROR_LOCAL_MISSING: 'No font uploaded yet. Please choose a font file first.',
 };

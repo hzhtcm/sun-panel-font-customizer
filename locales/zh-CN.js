@@ -1,14 +1,23 @@
 export default {
   APP_NAME: 'Sun-Panel 字体助手',
-  APP_DESCRIPTION: '自定义 Sun-Panel 全局字体、字号与字重',
-  NETWORK_DESCRIPTION: '本应用不主动请求网络；仅在使用在线字体时加载你填写的字体文件',
+  APP_DESCRIPTION: '上传自己的字体文件，自定义 Sun-Panel 全局字体、字号与字重',
+  NETWORK_DESCRIPTION: '本应用不主动请求网络；上传的字体文件保存在浏览器本地，仅在选择在线字体时才会请求你填写的地址',
 
   FONT_PAGE_TITLE: '字体设置',
-  FONT_PAGE_SUBTITLE: '选择系统字体或加载在线字体，保存后自动应用到整个 Sun-Panel 面板。',
+  FONT_PAGE_SUBTITLE: '上传自己的字体文件并保存，即可应用到整个 Sun-Panel 面板；也可以改用系统字体或在线字体。',
   FONT_LOADING: '正在读取字体配置…',
 
+  FONT_MODE_LOCAL: '上传字体',
   FONT_MODE_SYSTEM: '系统字体',
   FONT_MODE_WEB: '在线字体',
+
+  FONT_LOCAL_UPLOAD: '上传字体文件',
+  FONT_LOCAL_REPLACE: '更换字体文件',
+  FONT_LOCAL_REMOVE: '移除',
+  FONT_LOCAL_CURRENT: '当前使用',
+  FONT_LOCAL_LOADING: '正在读取字体…',
+  FONT_LOCAL_EMPTY_HINT: '点击选择或拖入字体文件，支持 woff2 / woff / ttf / otf，单个文件不超过 20 MB；建议使用 woff2，体积更小。',
+
   FONT_PRESET_LABEL: '选择字体',
   FONT_PRESET_DEFAULT: '默认字体',
   FONT_PRESET_YAHEI: '微软雅黑',
@@ -53,7 +62,14 @@ export default {
   FONT_SAVED: '字体已应用并保存。',
   FONT_SAVE_FAILED: '字体已应用，但配置保存失败。',
   FONT_RESET_DONE: '已恢复 Sun-Panel 默认字体。',
+  FONT_UPLOAD_OK: '字体已上传并应用。',
+  FONT_UPLOAD_FAILED: '字体读取失败，请检查文件后重试。',
+  FONT_LOCAL_REMOVED: '已移除本地上传的字体。',
   FONT_ERROR_NAME: '请填写在线字体名称。',
   FONT_ERROR_URL: '请填写有效的 HTTP / HTTPS 字体文件地址。',
   FONT_ERROR_FAMILY: '请选择或填写有效字体。',
+  FONT_ERROR_TYPE: '不支持该文件类型，请选择 woff2 / woff / ttf / otf 字体文件。',
+  FONT_ERROR_EMPTY: '字体文件为空，请重新选择。',
+  FONT_ERROR_SIZE: '字体文件超过 20 MB，请先压缩或转换为 woff2。',
+  FONT_ERROR_LOCAL_MISSING: '还没有上传字体，请先选择字体文件。',
 };
