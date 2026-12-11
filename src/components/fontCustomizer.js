@@ -4,12 +4,31 @@ import { html, css } from 'lit';
 const STYLE_ID = 'sun-panel-font-customizer-style';
 const CACHE_KEY = 'font-customizer-config';
 
+// 上传字体在 @font-face 中使用的固定族名，避免用户输入的特殊字符破坏 CSS
+const UPLOAD_FAMILY = 'SPFontCustomizerUploaded';
+const MAX_FONT_BYTES = 20 * 1024 * 1024;
+const FONT_EXTS = ['woff2', 'woff', 'ttf', 'otf'];
+const FONT_MIME = {
+  woff2: 'font/woff2',
+  woff: 'font/woff',
+  ttf: 'font/ttf',
+  otf: 'font/otf',
+};
+
+// 字体二进制放在 IndexedDB，localStorage 只保存配置元数据
+const DB_NAME = 'sun-panel-font-customizer';
+const DB_VERSION = 1;
+const DB_STORE = 'fonts';
+const DB_KEY = 'uploaded';
+
 const DEFAULT_CONFIG = {
-  mode: 'system',
+  mode: 'local',
   presetId: 'default',
   customFamily: '',
   webFamily: '',
   webUrl: '',
+  localFileName: '',
+  localFileSize: 0,
   weight: '400',
   style: 'normal',
   baseSize: '',
@@ -35,7 +54,7 @@ function mergeConfig(raw) {
   for (const key of Object.keys(DEFAULT_CONFIG)) {
     if (source[key] !== undefined && source[key] !== null) merged[key] = source[key];
   }
-  if (!['system', 'web'].includes(merged.mode)) merged.mode = 'system';
+  if (!['local', 'system', 'web'].includes(merged.mode)) merged.mode = 'local';
   if (merged.presetId !== 'custom' && !FONT_PRESETS.some((item) => item.id === merged.presetId)) merged.presetId = 'default';
   if (!['normal', 'italic'].includes(merged.style)) merged.style = 'normal';
   if (!['100', '200', '300', '400', '500', '600', '700', '800', '900'].includes(String(merged.weight))) {
@@ -73,7 +92,92 @@ function fontFormat(url) {
   return 'woff2';
 }
 
-function resolveFamily(config) {
+function fontFormatFromExt(ext) {
+  if (ext === 'ttf') return 'truetype';
+  if (ext === 'otf') return 'opentype';
+  return ext === 'woff' ? 'woff' : 'woff2';
+}
+
+function fontMime(ext) {
+  return FONT_MIME[String(ext || '').toLowerCase()] || 'application/octet-stream';
+}
+
+function fileExt(name) {
+  return String(name || '').split('.').pop().toLowerCase();
+}
+
+function formatBytes(bytes) {
+  const value = Number(bytes) || 0;
+  if (value >= 1024 * 1024) return `${(value / 1024 / 1024).toFixed(2)} MB`;
+  if (value >= 1024) return `${(value / 1024).toFixed(1)} KB`;
+  return `${value} B`;
+}
+
+// ---------------- IndexedDB：保存上传的字体二进制 ----------------
+function openFontDb() {
+  return new Promise((resolve, reject) => {
+    if (typeof indexedDB === 'undefined') {
+      reject(new Error('IndexedDB unavailable'));
+      return;
+    }
+    const request = indexedDB.open(DB_NAME, DB_VERSION);
+    request.onupgradeneeded = () => {
+      const db = request.result;
+      if (!db.objectStoreNames.contains(DB_STORE)) db.createObjectStore(DB_STORE);
+    };
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error);
+  });
+}
+
+async function readFontRecord() {
+  const db = await openFontDb();
+  try {
+    return await new Promise((resolve, reject) => {
+      const tx = db.transaction(DB_STORE, 'readonly');
+      const request = tx.objectStore(DB_STORE).get(DB_KEY);
+      request.onsuccess = () => resolve(request.result || null);
+      request.onerror = () => reject(request.error);
+    });
+  } finally {
+    db.close();
+  }
+}
+
+async function writeFontRecord(record) {
+  const db = await openFontDb();
+  try {
+    await new Promise((resolve, reject) => {
+      const tx = db.transaction(DB_STORE, 'readwrite');
+      tx.objectStore(DB_STORE).put(record, DB_KEY);
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+      tx.onabort = () => reject(tx.error);
+    });
+  } finally {
+    db.close();
+  }
+}
+
+async function clearFontRecord() {
+  const db = await openFontDb();
+  try {
+    await new Promise((resolve, reject) => {
+      const tx = db.transaction(DB_STORE, 'readwrite');
+      tx.objectStore(DB_STORE).delete(DB_KEY);
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+      tx.onabort = () => reject(tx.error);
+    });
+  } finally {
+    db.close();
+  }
+}
+
+function resolveFamily(config, hasLocalFont) {
+  if (config.mode === 'local') {
+    return hasLocalFont ? `"${UPLOAD_FAMILY}", sans-serif` : '';
+  }
   if (config.mode === 'web') {
     const name = String(config.webFamily || '').trim();
     return name ? `"${escapeCssString(name)}", sans-serif` : '';
@@ -84,12 +188,20 @@ function resolveFamily(config) {
   return FONT_PRESETS.find((item) => item.id === config.presetId)?.family || '';
 }
 
-function buildFontCss(config) {
-  const family = resolveFamily(config);
+function buildFontCss(config, localFont) {
+  const hasLocalFont = Boolean(localFont && localFont.url);
+  const family = resolveFamily(config, hasLocalFont);
   if (!family) return '';
 
   const rules = [];
   const webUrl = sanitizeFontUrl(config.webUrl);
+
+  if (config.mode === 'local') {
+    if (!hasLocalFont) return '';
+    rules.push(
+      `@font-face{font-family:"${UPLOAD_FAMILY}";src:url("${escapeCssString(localFont.url)}") format("${fontFormatFromExt(localFont.ext)}");font-weight:100 900;font-style:normal;font-display:swap;}`,
+    );
+  }
 
   if (config.mode === 'web') {
     const name = String(config.webFamily || '').trim();
@@ -132,6 +244,8 @@ export class FontCustomizer extends SunPanelPageElement {
     config: { type: Object },
     loading: { type: Boolean },
     saving: { type: Boolean },
+    uploading: { type: Boolean },
+    localFont: { type: Object },
     message: { type: String },
     messageType: { type: String },
   };
@@ -141,6 +255,8 @@ export class FontCustomizer extends SunPanelPageElement {
     this.config = { ...DEFAULT_CONFIG };
     this.loading = true;
     this.saving = false;
+    this.uploading = false;
+    this.localFont = null;
     this.message = '';
     this.messageType = 'info';
   }
@@ -157,7 +273,8 @@ export class FontCustomizer extends SunPanelPageElement {
         const saved = await cache.get(CACHE_KEY);
         if (saved) {
           this.config = mergeConfig(saved);
-          this.applyStyle(this.config);
+          if (this.config.mode === 'local') await this.restoreLocalFont();
+          await this.applyStyle(this.config);
         }
       }
     } catch (error) {
@@ -167,12 +284,28 @@ export class FontCustomizer extends SunPanelPageElement {
     }
   }
 
+  // 从 IndexedDB 取回已上传的字体，生成 blob URL 供 @font-face 使用
+  async restoreLocalFont() {
+    try {
+      const record = await readFontRecord();
+      if (!record?.data) return false;
+      if (this.localFont?.url) URL.revokeObjectURL(this.localFont.url);
+      const ext = record.ext || fileExt(record.fileName);
+      const url = URL.createObjectURL(new Blob([record.data], { type: fontMime(ext) }));
+      this.localFont = { fileName: record.fileName, size: record.size, ext, url };
+      return true;
+    } catch (error) {
+      console.warn('[FontCustomizer] restore local font failed', error);
+      return false;
+    }
+  }
+
   get isDark() {
     return Boolean(this.spCtx?.darkMode);
   }
 
   get currentFamily() {
-    return resolveFamily(this.config) || 'inherit';
+    return resolveFamily(this.config, Boolean(this.localFont?.url)) || 'inherit';
   }
 
   get previewStyle() {
@@ -208,7 +341,12 @@ export class FontCustomizer extends SunPanelPageElement {
     this.setConfig('applyWeight', event.target.checked);
   }
 
-  handleApply() {
+  async handleApply() {
+    if (this.config.mode === 'local' && !this.localFont?.url) {
+      this.showMessage(this.t('FONT_ERROR_LOCAL_MISSING'), 'error');
+      return;
+    }
+
     if (this.config.mode === 'web') {
       const name = String(this.config.webFamily || '').trim();
       const url = sanitizeFontUrl(this.config.webUrl);
@@ -222,18 +360,24 @@ export class FontCustomizer extends SunPanelPageElement {
       }
     }
 
-    const cssText = buildFontCss(this.config);
+    const cssText = buildFontCss(this.config, this.localFont);
     if (!cssText) {
+      // 选择「默认字体」等价于恢复 Sun-Panel 自带字体
+      if (this.config.mode === 'system' && this.config.presetId === 'default') {
+        this.removeStyle();
+        await this.saveConfig();
+        return;
+      }
       this.showMessage(this.t('FONT_ERROR_FAMILY'), 'error');
       return;
     }
 
-    this.applyStyle(this.config);
-    this.saveConfig();
+    await this.applyStyle(this.config);
+    await this.saveConfig();
   }
 
-  applyStyle(config) {
-    const cssText = buildFontCss(config);
+  async applyStyle(config) {
+    const cssText = buildFontCss(config, this.localFont);
     if (!cssText) {
       this.removeStyle();
       return;
@@ -252,11 +396,15 @@ export class FontCustomizer extends SunPanelPageElement {
     document.getElementById(STYLE_ID)?.remove();
   }
 
+  async persistConfig() {
+    const cache = this.spCtx?.api?.localCache?.user;
+    if (cache?.set) await cache.set(CACHE_KEY, this.config);
+  }
+
   async saveConfig() {
     this.saving = true;
     try {
-      const cache = this.spCtx?.api?.localCache?.user;
-      if (cache?.set) await cache.set(CACHE_KEY, this.config);
+      await this.persistConfig();
       this.showMessage(this.t('FONT_SAVED'), 'success');
     } catch (error) {
       console.warn('[FontCustomizer] save config failed', error);
@@ -266,9 +414,90 @@ export class FontCustomizer extends SunPanelPageElement {
     }
   }
 
+  // 选择字体文件 → 存入 IndexedDB → 生成本地 blob URL → 立即应用
+  async handleFontFile(event) {
+    const input = event.target;
+    const file = input?.files?.[0];
+    if (input) input.value = '';
+    if (!file) return;
+
+    const ext = fileExt(file.name);
+    if (!FONT_EXTS.includes(ext)) {
+      this.showMessage(this.t('FONT_ERROR_TYPE'), 'error');
+      return;
+    }
+    if (file.size === 0) {
+      this.showMessage(this.t('FONT_ERROR_EMPTY'), 'error');
+      return;
+    }
+    if (file.size > MAX_FONT_BYTES) {
+      this.showMessage(this.t('FONT_ERROR_SIZE'), 'error');
+      return;
+    }
+
+    this.uploading = true;
+    this.message = '';
+    try {
+      const buffer = await file.arrayBuffer();
+      await writeFontRecord({
+        fileName: file.name,
+        size: file.size,
+        ext,
+        data: buffer,
+        updatedAt: Date.now(),
+      });
+      if (this.localFont?.url) URL.revokeObjectURL(this.localFont.url);
+      this.localFont = {
+        fileName: file.name,
+        size: file.size,
+        ext,
+        url: URL.createObjectURL(new Blob([buffer], { type: fontMime(ext) })),
+      };
+      this.config = {
+        ...this.config,
+        mode: 'local',
+        localFileName: file.name,
+        localFileSize: file.size,
+      };
+      await this.applyStyle(this.config);
+      await this.persistConfig();
+      this.showMessage(this.t('FONT_UPLOAD_OK'), 'success');
+    } catch (error) {
+      console.warn('[FontCustomizer] upload font failed', error);
+      this.showMessage(this.t('FONT_UPLOAD_FAILED'), 'error');
+    } finally {
+      this.uploading = false;
+    }
+  }
+
+  async handleRemoveLocalFont() {
+    try {
+      await clearFontRecord();
+    } catch (error) {
+      console.warn('[FontCustomizer] clear local font failed', error);
+    }
+    if (this.localFont?.url) URL.revokeObjectURL(this.localFont.url);
+    this.localFont = null;
+    this.config = { ...this.config, localFileName: '', localFileSize: 0 };
+    this.removeStyle();
+    try {
+      await this.persistConfig();
+    } catch (error) {
+      console.warn('[FontCustomizer] persist config failed', error);
+    }
+    this.showMessage(this.t('FONT_LOCAL_REMOVED'), 'info');
+  }
+
   async handleReset() {
     this.config = { ...DEFAULT_CONFIG };
     this.removeStyle();
+    if (this.localFont?.url) URL.revokeObjectURL(this.localFont.url);
+    this.localFont = null;
+    try {
+      await clearFontRecord();
+    } catch (error) {
+      console.warn('[FontCustomizer] clear local font failed', error);
+    }
     try {
       const cache = this.spCtx?.api?.localCache?.user;
       if (cache?.del) await cache.del(CACHE_KEY);
@@ -284,23 +513,74 @@ export class FontCustomizer extends SunPanelPageElement {
   }
 
   renderModeTabs() {
+    const tabs = [
+      { id: 'local', label: this.t('FONT_MODE_LOCAL') },
+      { id: 'system', label: this.t('FONT_MODE_SYSTEM') },
+      { id: 'web', label: this.t('FONT_MODE_WEB') },
+    ];
     return html`
       <div class="mode-tabs" role="tablist">
-        <button
-          type="button"
-          role="tab"
-          aria-selected=${this.config.mode === 'system'}
-          class=${this.config.mode === 'system' ? 'mode-tab active' : 'mode-tab'}
-          @click=${() => this.setConfig('mode', 'system')}
-        >${this.t('FONT_MODE_SYSTEM')}</button>
-        <button
-          type="button"
-          role="tab"
-          aria-selected=${this.config.mode === 'web'}
-          class=${this.config.mode === 'web' ? 'mode-tab active' : 'mode-tab'}
-          @click=${() => this.setConfig('mode', 'web')}
-        >${this.t('FONT_MODE_WEB')}</button>
+        ${tabs.map((tab) => html`
+          <button
+            type="button"
+            role="tab"
+            aria-selected=${this.config.mode === tab.id}
+            class=${this.config.mode === tab.id ? 'mode-tab active' : 'mode-tab'}
+            @click=${() => this.setConfig('mode', tab.id)}
+          >${tab.label}</button>
+        `)}
       </div>
+    `;
+  }
+
+  renderLocalForm() {
+    const hasFont = Boolean(this.localFont?.url);
+    const fileName = this.localFont?.fileName || this.config.localFileName || '';
+    const fileSize = this.localFont?.size || this.config.localFileSize || 0;
+    const ext = String(this.localFont?.ext || fileExt(fileName) || '').toUpperCase();
+    const showCard = Boolean(fileName);
+    let uploadTitle = this.t('FONT_LOCAL_UPLOAD');
+    if (this.uploading) uploadTitle = this.t('FONT_LOCAL_LOADING');
+    else if (hasFont) uploadTitle = this.t('FONT_LOCAL_REPLACE');
+    const sizeLabel = fileSize ? formatBytes(fileSize) : '';
+    const inUseLabel = hasFont ? ` · ${this.t('FONT_LOCAL_CURRENT')}` : '';
+
+    return html`
+      <div class="upload-area">
+        <input
+          id="font-file-input"
+          class="file-input"
+          type="file"
+          accept=".woff2,.woff,.ttf,.otf,font/woff2,font/woff,font/ttf,font/otf"
+          @change=${this.handleFontFile}
+          ?disabled=${this.uploading}
+        />
+        <label class="upload-box" for="font-file-input">
+          <span class="upload-icon" aria-hidden="true">↑</span>
+          <span class="upload-title">${uploadTitle}</span>
+          <span class="upload-hint">${this.t('FONT_LOCAL_EMPTY_HINT')}</span>
+        </label>
+      </div>
+
+      ${showCard
+    ? html`
+            <div class="file-card">
+              <div class="file-info">
+                <span class="file-badge">${ext || 'FONT'}</span>
+                <div class="file-text">
+                  <strong>${fileName}</strong>
+                  <span>${sizeLabel}${inUseLabel}</span>
+                </div>
+              </div>
+              <button
+                type="button"
+                class="link-btn"
+                @click=${this.handleRemoveLocalFont}
+                ?disabled=${this.uploading}
+              >${this.t('FONT_LOCAL_REMOVE')}</button>
+            </div>
+          `
+    : ''}
     `;
   }
 
@@ -440,7 +720,11 @@ export class FontCustomizer extends SunPanelPageElement {
         <section class="panel">
           ${this.renderModeTabs()}
           <div class="form-body">
-            ${this.config.mode === 'system' ? this.renderSystemForm() : this.renderWebForm()}
+            ${this.config.mode === 'local'
+    ? this.renderLocalForm()
+    : this.config.mode === 'system'
+      ? this.renderSystemForm()
+      : this.renderWebForm()}
             ${this.renderAdvanced()}
           </div>
         </section>
@@ -571,6 +855,129 @@ export class FontCustomizer extends SunPanelPageElement {
     }
 
     .form-body { margin-top: 18px; }
+
+    .upload-area { margin-bottom: 14px; }
+
+    .file-input {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      opacity: 0;
+      pointer-events: none;
+    }
+
+    .upload-box {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 6px;
+      padding: 22px 16px;
+      border: 1.5px dashed var(--fc-border);
+      border-radius: 10px;
+      background: var(--fc-bg);
+      text-align: center;
+      cursor: pointer;
+      transition: border-color 0.15s, background 0.15s;
+    }
+
+    .upload-box:hover {
+      border-color: var(--fc-primary);
+      background: var(--fc-primary-soft);
+    }
+
+    .upload-icon {
+      width: 30px;
+      height: 30px;
+      border-radius: 50%;
+      background: var(--fc-primary-soft);
+      color: var(--fc-primary);
+      font-size: 16px;
+      font-weight: 700;
+      line-height: 30px;
+    }
+
+    .upload-title {
+      color: var(--fc-primary);
+      font-size: 13px;
+      font-weight: 600;
+    }
+
+    .upload-hint {
+      color: var(--fc-muted);
+      font-size: 12px;
+      line-height: 1.6;
+    }
+
+    .file-card {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 11px 13px;
+      border: 1px solid var(--fc-border);
+      border-radius: 10px;
+      background: var(--fc-panel);
+    }
+
+    .file-info {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      min-width: 0;
+    }
+
+    .file-badge {
+      flex: none;
+      padding: 3px 7px;
+      border-radius: 6px;
+      background: var(--fc-primary-soft);
+      color: var(--fc-primary);
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: 0.4px;
+    }
+
+    .file-text {
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+      min-width: 0;
+    }
+
+    .file-text strong {
+      overflow: hidden;
+      font-size: 13px;
+      font-weight: 600;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    .file-text span {
+      color: var(--fc-muted);
+      font-size: 12px;
+    }
+
+    .link-btn {
+      flex: none;
+      padding: 6px 10px;
+      border: 1px solid var(--fc-border);
+      border-radius: 7px;
+      background: transparent;
+      color: var(--fc-text);
+      font: inherit;
+      font-size: 12px;
+      cursor: pointer;
+    }
+
+    .link-btn:hover:not(:disabled) {
+      border-color: #f87171;
+      color: #dc2626;
+    }
+
+    .link-btn:disabled {
+      opacity: 0.5;
+      cursor: not-allowed;
+    }
 
     .field { margin-bottom: 15px; }
 
